@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地址证明居住国家不一致处理 · KYC 2.20.1</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #172635;
+  --muted: #42566a;
+  --line: #dce5ee;
+  --accent: #175387;
+  --paper: #fff;
+  --canvas: #f3f6fb;
+  --code-bg: #eef4fa;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 16px/1.72 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; padding: 42px 24px 64px; }
+.context { margin: 0 0 6px; color: var(--muted); font-size: .9rem; }
+h1, h2, h3 { text-wrap: balance; }
+h1 { margin: 0 0 22px; font-size: clamp(2rem, 5vw, 2.85rem); line-height: 1.2; letter-spacing: -.025em; }
+h2 { margin: 0 0 12px; color: var(--accent); font-size: clamp(1.25rem, 4vw, 1.55rem); line-height: 1.35; }
+h3 { margin: 1.1em 0 .35em; font-size: 1.1rem; line-height: 1.45; }
+p { margin: .55em 0 .9em; }
+p:last-child { margin-bottom: 0; }
+.level2 {
+  margin-top: 16px;
+  padding: 24px 26px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+table { width: 100%; border-spacing: 0; table-layout: auto; margin: 14px 0 16px; font-size: .95rem; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: #eaf2fa; color: #193e5c; font-weight: 650; }
+tbody tr:nth-child(even) { background: #f7f9fc; }
+code {
+  padding: .08em .29em;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: #143e65;
+  font: .88em/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+h4 { margin: 1.25em 0 .45em; font-size: 1rem; color: var(--accent); }
+pre { margin: .65em 0 1em; padding: 12px 14px; overflow-x: auto; border-radius: 6px; background: var(--code-bg); }
+pre code { padding: 0; background: transparent; white-space: pre; overflow-wrap: normal; }
+ol, ul { margin: .4em 0 .9em; padding-left: 1.45em; }
+li { padding-left: .08em; }
+li + li { margin-top: .32em; }
+@media (max-width: 600px) {
+  main { padding: 24px 12px 42px; }
+  .level2 { padding: 16px 13px; }
+  th, td { padding: 8px 6px; }
+  table { font-size: .86rem; }
+}
+@media print {
+  body { background: #fff; font-size: 11pt; }
+  main { max-width: none; padding: 0; }
+  h2, h3 { break-after: avoid; }
+  tr { break-inside: avoid; }
+  .level2 { padding: 12px 0; border: 0; }
+}
+</style>
+</head>
+<body>
+<main>
+<p class="context">KYC 2.20.1 · 地址证明前端联调</p>
+<section id="居住国家不一致时" class="level1">
+<h1>居住国家不一致时</h1>
+<section id="1-什么时候显示弹框" class="level2">
+<h2>1. 什么时候显示弹框</h2>
+<table>
+<thead>
+<tr>
+<th>用户操作</th>
+<th>用哪个接口的返回值</th>
+<th>检查哪个字段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>人工填写后点「提交」</td>
+<td><code>saveinfo</code></td>
+<td><code>data.submitted = false</code>，且
+<code>data.required_action = "poa_country_decision_required"</code></td>
+</tr>
+<tr>
+<td>完成第三方认证后查询结果</td>
+<td><code>refresh</code></td>
+<td><code>data.required_action = "poa_country_decision_required"</code></td>
+</tr>
+<tr>
+<td>刷新或重新打开页面</td>
+<td><code>myinfo</code></td>
+<td><code>data.blocking_action.required_action = "poa_country_decision_required"</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>saveinfo</code> 和 <code>refresh</code> 用
+<code>data.personal_country</code>、<code>data.poa_country</code>
+显示两个国家。<code>myinfo</code> 从 <code>data.blocking_action</code>
+里取这两个字段。</p>
+</section>
+<section id="2-用户在弹框里点确定" class="level2">
+<h2>2. 用户在弹框里点「确定」</h2>
+<p>调用
+<code>POST /api/kyc/process/verification/poa_country_decision</code>，只传下面六个字段。</p>
+<table>
+<thead>
+<tr>
+<th>请求字段</th>
+<th>填什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>process_id</code></td>
+<td>弹框由 <code>saveinfo</code> 或 <code>refresh</code>
+打开时，取该接口的 <code>data.process_id</code>。重新打开页面时，取
+<code>myinfo</code> 的
+<code>data.process.process_id</code>。还没有流程时传
+<code>null</code></td>
+</tr>
+<tr>
+<td><code>form_id</code></td>
+<td>弹框由 <code>saveinfo</code> 或 <code>refresh</code>
+打开时，取该接口的 <code>data.form_id</code>。从 <code>myinfo</code>
+恢复时，取 <code>data.blocking_action.form_id</code></td>
+</tr>
+<tr>
+<td><code>verification_id</code></td>
+<td>人工填写传 <code>null</code>。第三方认证取 <code>refresh</code> 的
+<code>data.verification_id</code>，或 <code>myinfo</code> 的
+<code>data.blocking_action.verification_id</code></td>
+</tr>
+<tr>
+<td><code>decision</code></td>
+<td>选「保留个人居住国家」传
+<code>keep_personal</code>。选「采用地址证明国家」传
+<code>use_poa</code></td>
+</tr>
+<tr>
+<td><code>expected_version</code></td>
+<td>取打开弹框的 <code>saveinfo</code> 或 <code>refresh</code> 返回的
+<code>data.version</code>。从 <code>myinfo</code> 恢复时，取
+<code>data.process.version</code>。还没有流程时传 <code>0</code></td>
+</tr>
+<tr>
+<td><code>request_id</code></td>
+<td>这次点「确定」生成的新 ID</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="3-点确定成功后调用-myinfo" class="level2">
+<h2>3. 点「确定」成功后调用 myinfo</h2>
+<p>等 <code>verification/poa_country_decision</code> 返回
+<code>code = 200</code>，再调用
+<code>POST /api/kyc/process/myinfo</code>。这一次 <code>myinfo</code> 的
+<code>target_context_id</code> 取
+<strong><code>poa_country_decision</code> 返回的
+<code>data.target_context_id</code></strong>，<code>process_id</code>
+取同一响应的
+<strong><code>data.next_process_id</code></strong>。选择采用地址证明国家时，<code>data.next_process_id</code>
+为 <code>null</code>。</p>
+<section id="选了保留个人居住国家" class="level3">
+<h3>选了「保留个人居住国家」</h3>
+<ol type="1">
+<li><p><code>poa_country_decision</code> 返回的
+<code>data.content_id</code>
+是当前草稿的编号。停止旧的第三方结果查询。</p></li>
+<li><p>在 <code>myinfo</code> 返回的 <code>data.steps</code>
+里找到地址证明步骤。看到 <code>status = 0</code>
+就显示「待提交」。用该步骤的 <code>values.country</code> 填居住国家，用
+<code>values.proof_ddress</code> 显示原附件。如果确认接口返回的
+<code>data.reset_form_ids</code> 还包含其他表单，用 <code>myinfo</code>
+中对应的步骤更新这些表单。</p></li>
+<li><p><code>review_selection.method = "manual"</code>
+时选中人工审核。<code>review_selection.can_switch = false</code>
+时禁用第三方 Tab。</p></li>
+<li><p>等用户再点「提交」，调用
+<code>POST /api/kyc/process/saveinfo</code>。</p>
+<ul>
+<li><code>target_context_id</code>、<code>process_id</code> 取新
+<code>myinfo</code> 返回的
+<code>data.target.target_context_id</code>、<code>data.process.process_id</code>。还没有流程时，<code>process_id</code>
+传 <code>null</code>。</li>
+<li><code>form_id</code> 和 <code>edit_context_id</code> 取新
+<code>myinfo</code> 的地址证明步骤。<code>expected_version</code> 取
+<code>data.process.version</code>，还没有流程时传 <code>0</code>。</li>
+<li><code>mode</code> 传 <code>edit</code>，<code>values</code>
+传用户确认后的表单值，<code>request_id</code> 用新生成的
+ID。可把地址证明步骤的 <code>content_id</code> 填入
+<code>base_content_id</code>。</li>
+</ul>
+<p><code>saveinfo</code> 返回
+<code>data.submitted = true</code>、<code>data.status = 1</code>
+和同一个 <code>data.content_id</code>，页面显示「待审核」。</p></li>
+</ol>
+</section>
+<section id="选了采用地址证明国家" class="level3">
+<h3>选了「采用地址证明国家」</h3>
+<p>用户点「确定」后，前端依次发送前两个请求。用户开始填写或提交新一轮个人信息时，再发送后面的请求。</p>
+<section id="1-用户点弹框里的确定" class="level4">
+<h4>1. 用户点弹框里的「确定」</h4>
+<p>调用
+<code>POST /api/kyc/process/verification/poa_country_decision</code>。此时传的是<strong>原流程的地址证明表单</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>弹框从哪来</th>
+<th><code>process_id</code></th>
+<th><code>form_id</code></th>
+<th><code>verification_id</code></th>
+<th><code>expected_version</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>人工提交 <code>POST /api/kyc/process/saveinfo</code></td>
+<td><code>data.process_id</code></td>
+<td><code>data.form_id</code></td>
+<td><code>null</code></td>
+<td><code>data.version</code></td>
+</tr>
+<tr>
+<td>第三方结果 <code>POST /api/kyc/process/refresh</code></td>
+<td><code>data.process_id</code></td>
+<td><code>data.form_id</code></td>
+<td><code>data.verification_id</code>，取地址证明自己的认证 ID</td>
+<td><code>data.version</code></td>
+</tr>
+<tr>
+<td>刷新后从 <code>POST /api/kyc/process/myinfo</code> 恢复弹框</td>
+<td><code>data.process.process_id</code></td>
+<td><code>data.blocking_action.form_id</code></td>
+<td><code>data.blocking_action.verification_id</code>，人工填写时为
+<code>null</code></td>
+<td><code>data.process.version</code></td>
+</tr>
+</tbody>
+</table>
+<p>没有原流程时，<code>process_id</code> 传
+<code>null</code>，<code>expected_version</code> 传
+<code>0</code>。<code>decision</code> 固定传
+<code>use_poa</code>。<code>request_id</code>
+在用户本次点「确定」时生成，同一次网络重试沿用原值。</p>
+<p>第三方结果触发弹框时的请求示例。人工填写触发时，将
+<code>verification_id</code> 改为 <code>null</code>。示例里的 ID
+和版本要替换为页面实际拿到的值。</p>
+<pre class="json"><code>{
+  &quot;process_id&quot;: &quot;3982&quot;,
+  &quot;form_id&quot;: &quot;15&quot;,
+  &quot;verification_id&quot;: &quot;poa-verification-example&quot;,
+  &quot;decision&quot;: &quot;use_poa&quot;,
+  &quot;expected_version&quot;: 3,
+  &quot;request_id&quot;: &quot;adopt-poa-country-01&quot;
+}</code></pre>
+<p><code>POST /api/kyc/process/verification/poa_country_decision</code>
+返回 <code>code = 200</code> 后，保存
+<code>data.target_context_id</code>（新一轮
+ID）、<code>data.next_process_id</code>（<code>null</code>）和
+<code>data.next_version</code>（<code>0</code>）。返回的
+<code>data.process_id</code> 是原流程 ID。若返回业务错误，显示
+<code>message</code> 并停在当前弹框。</p>
+</section>
+<section id="2-显示新一轮的个人信息表单" class="level4">
+<h4>2. 显示新一轮的个人信息表单</h4>
+<p>调用
+<code>POST /api/kyc/process/myinfo</code>。<code>target_context_id</code>
+取 <code>POST /api/kyc/process/verification/poa_country_decision</code>
+返回的 <code>data.target_context_id</code>。<code>process_id</code> 取其
+<code>data.next_process_id</code>，此时是 <code>null</code>。</p>
+<pre class="json"><code>{
+  &quot;target_context_id&quot;: &quot;new-target-example&quot;,
+  &quot;process_id&quot;: null
+}</code></pre>
+<p>在 <code>POST /api/kyc/process/myinfo</code> 返回的
+<code>data.steps</code> 中找到 <code>form_type = 1</code>
+的个人信息表单。保存<strong>这个步骤的
+<code>form_id</code></strong>，用它的 <code>fields</code>
+渲染表单，用它的 <code>values</code> 填值。新居住国家已经在该步骤的
+<code>values.country</code> 中。</p>
+</section>
+<section id="3-用户进入个人信息编辑" class="level4">
+<h4>3. 用户进入个人信息编辑</h4>
+<p>如果 <code>POST /api/kyc/process/myinfo</code> 返回的个人信息步骤已有
+<code>edit_context_id</code>，直接使用该值。如果没有，调用
+<code>POST /api/kyc/process/enter_edit</code>。</p>
+<pre class="json"><code>{
+  &quot;target_context_id&quot;: &quot;new-target-example&quot;,
+  &quot;process_id&quot;: null,
+  &quot;form_id&quot;: &quot;23&quot;,
+  &quot;expected_version&quot;: 0
+}</code></pre>
+<p><code>form_id</code> 用第 2 步拿到的新个人信息表单
+ID。<code>expected_version</code> 用
+<code>POST /api/kyc/process/verification/poa_country_decision</code>
+返回的 <code>data.next_version</code>。保存
+<code>POST /api/kyc/process/enter_edit</code> 返回的
+<code>data.edit_context_id</code>，并用返回的
+<code>data.fields</code>、<code>data.values</code> 显示可编辑表单。</p>
+</section>
+<section id="4-用户点提交个人信息" class="level4">
+<h4>4. 用户点「提交」个人信息</h4>
+<p>调用
+<code>POST /api/kyc/process/saveinfo</code>。首次正式提交前，<code>process_id</code>
+仍为 <code>null</code>，<code>expected_version</code> 为
+<code>0</code>。<code>values</code>
+要包含个人信息表单要求的字段，<code>country</code> 使用
+<code>POST /api/kyc/process/myinfo</code> 或
+<code>POST /api/kyc/process/enter_edit</code> 返回的新国家值。</p>
+<pre class="json"><code>{
+  &quot;target_context_id&quot;: &quot;new-target-example&quot;,
+  &quot;process_id&quot;: null,
+  &quot;form_id&quot;: &quot;23&quot;,
+  &quot;expected_version&quot;: 0,
+  &quot;request_id&quot;: &quot;submit-new-personal-info-01&quot;,
+  &quot;mode&quot;: &quot;edit&quot;,
+  &quot;edit_context_id&quot;: &quot;personal-edit-example&quot;,
+  &quot;values&quot;: {
+    &quot;first_name&quot;: &quot;Example&quot;,
+    &quot;last_name&quot;: &quot;User&quot;,
+    &quot;country&quot;: &quot;Germany&quot;
+  }
+}</code></pre>
+<p><code>edit_context_id</code> 取第 3 步得到的值。<code>values</code>
+内的字段名和必填项以实际表单为准。<code>POST /api/kyc/process/saveinfo</code>
+返回 <code>data.submitted = true</code> 后，保存它的
+<code>data.process_id</code> 和
+<code>data.version</code>。后续表单用这两个值作为新的
+<code>process_id</code> 和 <code>expected_version</code>，按返回的
+<code>data.status</code> 展示本步骤审核状态。</p>
+</section>
+</section>
+</section>
+</section>
+</main>
+</body>
+</html>
